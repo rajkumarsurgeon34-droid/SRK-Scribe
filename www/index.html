@@ -84,8 +84,9 @@ textarea{width:100%;min-height:420px;resize:vertical;padding:16px;border-radius:
       <li>Tap <b>Create API key</b> and copy it.</li>
       <li>Paste it below and tap Save.</li>
     </ol>
+    <p>Tap <b>Save and test</b> — the app picks the newest model that works with your key, and switches by itself if Google retires one.</p>
     <div class="f"><label for="key">Gemini API key</label><input type="password" id="key" autocomplete="off" placeholder="AIza…"></div>
-    <div class="f"><label for="model">AI model</label><select id="model"><option value="gemini-2.5-flash">gemini-2.5-flash (fast, free)</option><option value="gemini-2.5-pro">gemini-2.5-pro (best for messy writing)</option></select></div>
+    <div class="f"><label for="model">AI model</label><select id="model"><option value="gemini-3.5-flash">gemini-3.5-flash</option></select></div>
     <div class="status" id="st3" role="status" aria-live="polite"></div>
     <div class="two"><button type="button" class="b" id="closeSet">Close</button><button type="button" class="b p" id="saveSet">Save and test</button></div>
   </form>
@@ -154,21 +155,41 @@ const ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k)||'';localSt
 
 /* ---------- settings ---------- */
 const dlg=$('#set'),keyIn=$('#key'),modelSel=$('#model'),st3=$('#st3');
-const getKey=()=>ls('srk-gemini-key').trim(),getModel=()=>ls('srk-gemini-model')||'gemini-2.5-flash';
+const getKey=()=>ls('srk-gemini-key').trim(),getModel=()=>ls('srk-gemini-model')||'gemini-3.5-flash';
 function setModelOpt(m){if(![...modelSel.options].some(o=>o.value===m)){const o=document.createElement('option');o.value=m;o.textContent=m;modelSel.appendChild(o)}modelSel.value=m}
 const openSet=msg=>{keyIn.value=getKey();setModelOpt(getModel());say(st3,msg||'',!!msg);try{dlg.showModal()}catch(e){dlg.setAttribute('open','')}};
 $('#openSet').addEventListener('click',()=>openSet());
 $('#closeSet').addEventListener('click',()=>dlg.close());
+/* pick the newest model that actually answers for this key */
+const GAPI='https://generativelanguage.googleapis.com/v1beta/models';
+const ver=m=>parseFloat((m.match(/gemini-(\d+(?:\.\d+)?)/)||[])[1]||0);
+const rank=m=>ver(m)*10+(/flash-lite/.test(m)?1:/flash/.test(m)?3:/pro/.test(m)?2:0)-(/preview|exp/.test(m)?0.5:0)-(/-\d{3,}$|latest/.test(m)?0.2:0);
+async function listModels(k){
+  const r=await fetch(GAPI+'?pageSize=200&key='+encodeURIComponent(k)),j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error((j.error&&j.error.message)||('HTTP '+r.status));
+  return (j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')&&/^models\/gemini-/.test(m.name)&&!/embed|tts|image|audio|live|aqa|robotics|computer|thinking/.test(m.name))
+    .map(m=>m.name.replace('models/','')).sort((a,b)=>rank(b)-rank(a));
+}
+async function works(k,m){
+  const r=await fetch(GAPI+'/'+encodeURIComponent(m)+':generateContent?key='+encodeURIComponent(k),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{role:'user',parts:[{text:'Reply with the single word OK.'}]}]})});
+  return r.ok||r.status===429;
+}
+async function findModel(k,onTry,skip){
+  const ms=(await listModels(k)).filter(m=>m!==skip);
+  for(const m of ms.slice(0,8)){onTry&&onTry(m);try{if(await works(k,m))return {m,ms}}catch(e){}}
+  return {m:null,ms};
+}
 $('#saveSet').addEventListener('click',async()=>{
   const k=keyIn.value.trim();if(!k){say(st3,'Paste your Gemini API key first.',true);return}
-  ls('srk-gemini-key',k);ls('srk-gemini-model',modelSel.value);say(st3,'Checking your key…');
-  try{const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key='+encodeURIComponent(k));
-    const j=await r.json().catch(()=>({}));
-    if(!r.ok)throw new Error((j.error&&j.error.message)||('HTTP '+r.status));
-    const ms=(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')&&/gemini/.test(m.name)&&!/embed|tts|image|audio|live|aqa/.test(m.name)).map(m=>m.name.replace('models/',''));
-    if(ms.length){const cur=modelSel.value;modelSel.innerHTML=ms.map(m=>'<option>'+esc(m)+'</option>').join('');
-      setModelOpt(ms.includes(cur)?cur:(ms.find(m=>/^gemini-[\d.]+-flash$/.test(m))||ms[0]));ls('srk-gemini-model',modelSel.value)}
-    say(st3,'Key works. Model: '+modelSel.value+'. You can close this now.');
+  ls('srk-gemini-key',k);say(st3,'Checking your key…');
+  try{
+    const cur=modelSel.value;let ok=false;
+    try{ok=await works(k,cur)}catch(e){}
+    const {m,ms}=ok?{m:cur,ms:await listModels(k)}:await findModel(k,x=>say(st3,'Testing '+x+'…'));
+    if(ms.length){modelSel.innerHTML=ms.map(x=>'<option>'+esc(x)+'</option>').join('')}
+    if(!m){say(st3,'Your key works, but none of the Gemini models answered. Try again in a few minutes.',true);return}
+    setModelOpt(m);ls('srk-gemini-model',m);
+    say(st3,'Key works. Using '+m+'. You can close this now.');
   }catch(e){say(st3,'This key did not work: '+e.message,true)}
 });
 modelSel.addEventListener('change',()=>ls('srk-gemini-model',modelSel.value));
@@ -276,6 +297,14 @@ async function gemini(blob,signal,onWait){
       if(t)return t;throw new Error(c&&c.finishReason?'The AI stopped ('+c.finishReason+'). Try a clearer photo of this page.':'The AI returned no text for this page.')}
     if((r.status===429||r.status===503||r.status===500)&&a<4){const s=[15,30,45,60][a];onWait&&onWait(s);await wait(s*1000,signal);continue}
     const m=(j.error&&j.error.message)||('HTTP '+r.status);
+    if(a<6&&(r.status===404||r.status===400)&&/no longer available|not found|not supported|deprecated|retired|update your code/i.test(m)){
+      const old=getModel();onWait&&onWait(0,'Google retired '+old+'. Switching to a newer model…');
+      const sug=(m.match(/models\/(gemini-[\w.-]*\w)/g)||[]).map(x=>x.replace('models/','')).filter(x=>x!==old)[0];
+      let next=null;
+      if(sug){try{if(await works(getKey(),sug))next=sug}catch(e){}}
+      if(!next){try{next=(await findModel(getKey(),null,old)).m}catch(e){}}
+      if(next&&next!==old){ls('srk-gemini-model',next);setModelOpt(next);continue}
+    }
     throw Object.assign(new Error(m),{status:r.status});
   }
 }
@@ -286,7 +315,7 @@ $('#go').addEventListener('click',async()=>{
   try{
     for(let i=0;i<pages.length;i++){
       const p=pages[i];p.state='busy';draw();say(st,`Reading page ${i+1} of ${pages.length}…`);
-            const text=await gemini(p.blob,ctrl.signal,s=>say(st,`Gemini is busy (free limit). Retrying page ${i+1} in ${s} seconds…`));
+            const text=await gemini(p.blob,ctrl.signal,(s,msg)=>say(st,msg||`Gemini is busy (free limit). Retrying page ${i+1} in ${s} seconds…`));
       done.push(clean(text));ta.value=(before?before+'\n\n':'')+done.join('\n\n');p.state='done';draw();saveDraft();
     }
     say(st,`Done — ${pages.length} page(s) converted. Check the text, then save.`);
