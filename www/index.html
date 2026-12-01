@@ -21,7 +21,8 @@ dialog{border:0;border-radius:16px;padding:0;width:min(560px,94vw);background:va
 dialog::backdrop{background:#0008}
 .dlg{padding:22px}.dlg h2{margin-bottom:8px}.dlg p{margin:0 0 12px;font-size:15px;color:var(--mut)}
 .dlg ol{margin:0 0 14px;padding-left:22px;font-size:15px}.dlg .f{margin-bottom:14px}
-input[type=password]{width:100%;min-height:46px;font:16px system-ui,sans-serif;padding:0 12px;border-radius:10px;border:2px solid var(--line);background:var(--bg);color:var(--ink)}
+input.mask{-webkit-text-security:disc}
+#key{width:100%;min-height:46px;font:16px system-ui,sans-serif;padding:0 12px;border-radius:10px;border:2px solid var(--line);background:var(--bg);color:var(--ink)}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
 .two button{width:100%}
 h1{font-size:clamp(30px,5vw,44px);line-height:1.05;margin:0 0 6px;font-weight:800;text-wrap:balance}
@@ -85,7 +86,9 @@ textarea{width:100%;min-height:420px;resize:vertical;padding:16px;border-radius:
       <li>Paste it below and tap Save.</li>
     </ol>
     <p>Tap <b>Save and test</b> — the app picks the newest model that works with your key, and switches by itself if Google retires one.</p>
-    <div class="f"><label for="key">Gemini API key</label><input type="password" id="key" autocomplete="off" placeholder="AIza…"></div>
+    <div class="f"><label for="key">Gemini API key</label>
+      <div style="display:flex;gap:8px"><input type="text" id="key" class="mask" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Paste key here (starts with AIza)"><button type="button" class="b" id="showKey" style="flex:none">Show</button></div>
+      <div id="keySaved" style="margin-top:6px;font-size:15px;font-weight:600;color:var(--emd)"></div></div>
     <div class="f"><label for="model">AI model</label><select id="model"><option value="gemini-3.5-flash">gemini-3.5-flash</option></select></div>
     <div class="status" id="st3" role="status" aria-live="polite"></div>
     <div class="two"><button type="button" class="b" id="closeSet">Close</button><button type="button" class="b p" id="saveSet">Save and test</button></div>
@@ -155,9 +158,14 @@ const ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k)||'';localSt
 
 /* ---------- settings ---------- */
 const dlg=$('#set'),keyIn=$('#key'),modelSel=$('#model'),st3=$('#st3');
+const PR=native?Cap.Plugins.Preferences:null;
+const store=async(k,v)=>{ls(k,v);if(PR){try{await PR.set({key:k,value:v})}catch(e){}}};
+async function loadStore(){if(!PR)return;for(const k of ['srk-gemini-key','srk-gemini-model']){try{const r=await PR.get({key:k});if(r&&r.value)ls(k,r.value);else if(ls(k))await PR.set({key:k,value:ls(k)})}catch(e){}}}
+const cleanKey=s=>(s||'').replace(/\s+/g,'');
+const showSaved=()=>{const k=getKey();$('#keySaved').textContent=k?'✓ Key saved (ends in …'+k.slice(-4)+')':'No key saved yet'};
 const getKey=()=>ls('srk-gemini-key').trim(),getModel=()=>ls('srk-gemini-model')||'gemini-3.5-flash';
 function setModelOpt(m){if(![...modelSel.options].some(o=>o.value===m)){const o=document.createElement('option');o.value=m;o.textContent=m;modelSel.appendChild(o)}modelSel.value=m}
-const openSet=msg=>{keyIn.value=getKey();setModelOpt(getModel());say(st3,msg||'',!!msg);try{dlg.showModal()}catch(e){dlg.setAttribute('open','')}};
+const openSet=msg=>{keyIn.value=getKey();showSaved();setModelOpt(getModel());say(st3,msg||'',!!msg);try{dlg.showModal()}catch(e){dlg.setAttribute('open','')}};
 $('#openSet').addEventListener('click',()=>openSet());
 $('#closeSet').addEventListener('click',()=>dlg.close());
 /* pick the newest model that actually answers for this key */
@@ -180,19 +188,21 @@ async function findModel(k,onTry,skip){
   return {m:null,ms};
 }
 $('#saveSet').addEventListener('click',async()=>{
-  const k=keyIn.value.trim();if(!k){say(st3,'Paste your Gemini API key first.',true);return}
-  ls('srk-gemini-key',k);say(st3,'Checking your key…');
+  const k=cleanKey(keyIn.value);if(!k){say(st3,'Paste your Gemini API key first.',true);return}
+  await store('srk-gemini-key',k);keyIn.value=k;showSaved();say(st3,'Key saved. Testing it with Gemini…');
   try{
     const cur=modelSel.value;let ok=false;
     try{ok=await works(k,cur)}catch(e){}
     const {m,ms}=ok?{m:cur,ms:await listModels(k)}:await findModel(k,x=>say(st3,'Testing '+x+'…'));
     if(ms.length){modelSel.innerHTML=ms.map(x=>'<option>'+esc(x)+'</option>').join('')}
     if(!m){say(st3,'Your key works, but none of the Gemini models answered. Try again in a few minutes.',true);return}
-    setModelOpt(m);ls('srk-gemini-model',m);
+    setModelOpt(m);await store('srk-gemini-model',m);
     say(st3,'Key works. Using '+m+'. You can close this now.');
-  }catch(e){say(st3,'This key did not work: '+e.message,true)}
+  }catch(e){say(st3,'Key is saved, but Google said: '+e.message,true)}
 });
-modelSel.addEventListener('change',()=>ls('srk-gemini-model',modelSel.value));
+modelSel.addEventListener('change',()=>store('srk-gemini-model',modelSel.value));
+keyIn.addEventListener('input',()=>{const k=cleanKey(keyIn.value);if(k.length>=20){store('srk-gemini-key',k);showSaved()}});
+$('#showKey').addEventListener('click',()=>{const m=keyIn.classList.toggle('mask');$('#showKey').textContent=m?'Show':'Hide'});
 const say=(el,t,err)=>{el.textContent=t;el.classList.toggle('err',!!err)};
 try{const d=localStorage.getItem('ntt-draft');if(d)ta.value=d;const t=localStorage.getItem('ntt-title');if(t)$('#ttl').value=t}catch(e){}
 const saveDraft=()=>{try{localStorage.setItem('ntt-draft',ta.value);localStorage.setItem('ntt-title',$('#ttl').value)}catch(e){}};
@@ -303,7 +313,7 @@ async function gemini(blob,signal,onWait){
       let next=null;
       if(sug){try{if(await works(getKey(),sug))next=sug}catch(e){}}
       if(!next){try{next=(await findModel(getKey(),null,old)).m}catch(e){}}
-      if(next&&next!==old){ls('srk-gemini-model',next);setModelOpt(next);continue}
+      if(next&&next!==old){store('srk-gemini-model',next);setModelOpt(next);continue}
     }
     throw Object.assign(new Error(m),{status:r.status});
   }
@@ -412,7 +422,7 @@ async function save(kind){
 $('#shr').addEventListener('click',share);
 $('#camBtn').addEventListener('click',()=>$('#cam').click());
 $('#cam').addEventListener('change',e=>{add(e.target.files);e.target.value=''});
-if(!getKey())setTimeout(()=>openSet(),400);
+loadStore().then(()=>{if(!getKey())openSet()});
 $('#pdf').addEventListener('click',()=>save('pdf'));$('#docx').addEventListener('click',()=>save('docx'));
 $('#cp').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(ta.value);say(st2,'Text copied.')}catch(e){ta.hidden=false;ta.select();say(st2,'Select all and copy the text manually.',true)}});
 draw();
