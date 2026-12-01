@@ -180,10 +180,10 @@ async function listModels(k){
 }
 async function works(k,m){
   const r=await fetch(GAPI+'/'+encodeURIComponent(m)+':generateContent?key='+encodeURIComponent(k),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{role:'user',parts:[{text:'Reply with the single word OK.'}]}]})});
-  return r.ok||r.status===429;
+  return r.ok;
 }
 async function findModel(k,onTry,skip){
-  const ms=(await listModels(k)).filter(m=>m!==skip);
+  const sk=skip instanceof Set?skip:new Set(skip?[skip]:[]);const ms=(await listModels(k)).filter(m=>!sk.has(m));
   for(const m of ms.slice(0,8)){onTry&&onTry(m);try{if(await works(k,m))return {m,ms}}catch(e){}}
   return {m:null,ms};
 }
@@ -298,43 +298,69 @@ Rules:
 - Output ONLY the transcribed text. No preamble, no code fences, no comments.`;
 const b64=async b=>{const u=new Uint8Array(await b.arrayBuffer());let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)};
 const wait=(ms,sig)=>new Promise((res,rej)=>{const t=setTimeout(res,ms);sig&&sig.addEventListener('abort',()=>{clearTimeout(t);rej(Object.assign(new Error('Stopped'),{name:'AbortError'}))},{once:true})});
-async function gemini(blob,signal,onWait){
-  const body=JSON.stringify({contents:[{role:'user',parts:[{text:PROMPT},{inline_data:{mime_type:'image/jpeg',data:await b64(blob)}}]}],generationConfig:{temperature:0.1}});
-  for(let a=0;;a++){
-    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(getModel())+':generateContent?key='+encodeURIComponent(getKey()),{method:'POST',headers:{'Content-Type':'application/json'},body,signal});
+const SEP='===PAGE===';
+const used=new Set(); // models whose free quota ran out this session
+async function switchModel(why,onWait){
+  const old=getModel();used.add(old);
+  onWait&&onWait(0,why+' Switching from '+old+' to another free model…');
+  let next=null;try{next=(await findModel(getKey(),null,used)).m}catch(e){}
+  if(next){await store('srk-gemini-model',next);setModelOpt(next);onWait&&onWait(0,'Now using '+next+'…');return true}
+  return false;
+}
+async function gemini(blobs,signal,onWait){
+  const n=blobs.length;
+  const parts=[{text:PROMPT+(n>1?`\n- There are ${n} images: pages in order. Transcribe every page. Start each page with a line containing exactly ${SEP}`:'')}];
+  for(const b of blobs)parts.push({inline_data:{mime_type:'image/jpeg',data:await b64(b)}});
+  const body=JSON.stringify({contents:[{role:'user',parts}],generationConfig:{temperature:0.1}});
+  for(let a=0,busy=0;a<30;a++){
+    const r=await fetch(GAPI+'/'+encodeURIComponent(getModel())+':generateContent?key='+encodeURIComponent(getKey()),{method:'POST',headers:{'Content-Type':'application/json'},body,signal});
     const j=await r.json().catch(()=>({}));
     if(r.ok){const c=(j.candidates||[])[0];const t=c&&c.content&&(c.content.parts||[]).map(x=>x.text||'').join('');
       if(t)return t;throw new Error(c&&c.finishReason?'The AI stopped ('+c.finishReason+'). Try a clearer photo of this page.':'The AI returned no text for this page.')}
-    if((r.status===429||r.status===503||r.status===500)&&a<4){const s=[15,30,45,60][a];onWait&&onWait(s);await wait(s*1000,signal);continue}
-    const m=(j.error&&j.error.message)||('HTTP '+r.status);
-    if(a<6&&(r.status===404||r.status===400)&&/no longer available|not found|not supported|deprecated|retired|update your code/i.test(m)){
-      const old=getModel();onWait&&onWait(0,'Google retired '+old+'. Switching to a newer model…');
-      const sug=(m.match(/models\/(gemini-[\w.-]*\w)/g)||[]).map(x=>x.replace('models/','')).filter(x=>x!==old)[0];
-      let next=null;
-      if(sug){try{if(await works(getKey(),sug))next=sug}catch(e){}}
-      if(!next){try{next=(await findModel(getKey(),null,old)).m}catch(e){}}
-      if(next&&next!==old){store('srk-gemini-model',next);setModelOpt(next);continue}
-    }
+    const m=(j.error&&j.error.message)||('HTTP '+r.status),det=JSON.stringify((j.error&&j.error.details)||[]);
+    if(r.status===429){
+      const daily=/PerDay|per day|daily|limit: 0\b/i.test(m+det);
+      if(daily||busy>=3){busy=0;if(await switchModel(daily?'Daily free limit reached for this model.':'This model stays busy.',onWait))continue;
+        throw Object.assign(new Error(daily?'The free daily limit is used up on all Gemini models for today.':m),{status:429,daily})}
+      const rd=(det.match(/"retryDelay":"(\d+(?:\.\d+)?)s"/)||[])[1];
+      const s=Math.min(Math.max(Math.ceil(+rd||[20,40,60][busy]),5),90);busy++;
+      onWait&&onWait(s);await wait(s*1000,signal);continue}
+    if((r.status===503||r.status===500)&&busy<4){const s=[10,20,40,60][busy++];onWait&&onWait(s);await wait(s*1000,signal);continue}
+    if((r.status===404||r.status===400)&&/no longer available|not found|not supported|deprecated|retired|update your code/i.test(m)){
+      const old=getModel(),sug=(m.match(/models\/(gemini-[\w.-]*\w)/g)||[]).map(x=>x.replace('models/','')).filter(x=>x!==old&&!used.has(x))[0];
+      if(sug){try{if(await works(getKey(),sug)){used.add(old);await store('srk-gemini-model',sug);setModelOpt(sug);onWait&&onWait(0,'Google retired '+old+'. Now using '+sug+'…');continue}}catch(e){}}
+      if(await switchModel('Google retired '+old+'.',onWait))continue}
     throw Object.assign(new Error(m),{status:r.status});
   }
+  throw new Error('Gemini kept failing. Please try again later.');
 }
+const PER=3; // pages per request: fewer requests = goes further on the free limit
 $('#go').addEventListener('click',async()=>{
   if(!getKey()){openSet('Add your free Gemini API key first — it is needed to read handwriting.');return}
-  ctrl=new AbortController();$('#stop').hidden=false;pages.forEach(p=>p.state='');draw();
-  const before=ta.value.trim();let done=[];
+  let todo=pages.filter(p=>p.state!=='done');
+  if(!todo.length){pages.forEach(p=>p.state='');todo=pages.slice()}
+  const resume=todo.length<pages.length;
+  ctrl=new AbortController();$('#stop').hidden=false;draw();
+  const before=ta.value.trim();let done=[],count=0;
   try{
-    for(let i=0;i<pages.length;i++){
-      const p=pages[i];p.state='busy';draw();say(st,`Reading page ${i+1} of ${pages.length}…`);
-            const text=await gemini(p.blob,ctrl.signal,(s,msg)=>say(st,msg||`Gemini is busy (free limit). Retrying page ${i+1} in ${s} seconds…`));
-      done.push(clean(text));ta.value=(before?before+'\n\n':'')+done.join('\n\n');p.state='done';draw();saveDraft();
+    for(let g=0;g<todo.length;g+=PER){
+      const grp=todo.slice(g,g+PER),nums=grp.map(p=>pages.indexOf(p)+1),label=nums.length>1?`pages ${nums[0]}–${nums[nums.length-1]}`:`page ${nums[0]}`;
+      grp.forEach(p=>p.state='busy');draw();say(st,`Reading ${label} of ${pages.length}…`);
+      const text=clean(await gemini(grp.map(p=>p.blob),ctrl.signal,(s,msg)=>say(st,msg||`Gemini free limit — waiting ${s} seconds, then reading ${label} again…`)));
+      let chunks=text.split(SEP).map(x=>x.trim()).filter(Boolean);if(chunks.length!==grp.length)chunks=[text.split(SEP).join('\n').trim()];
+      done.push(chunks.join('\n\n'));ta.value=(before?before+'\n\n':'')+done.join('\n\n');
+      grp.forEach(p=>p.state='done');count+=grp.length;draw();saveDraft();
+      if(g+PER<todo.length)await wait(4000,ctrl.signal);
     }
-    say(st,`Done — ${pages.length} page(s) converted. Check the text, then save.`);
+    say(st,`Done — ${count} page(s) converted${resume?' (continued from where it stopped)':''}. Check the text, then save.`);
   }catch(e){
-    if(e&&e.name==='AbortError'||ctrl.signal.aborted)say(st,'Stopped. Pages already read are kept in the text box.');
+    const left=pages.filter(p=>p.state!=='done').length;
+    const keep=left&&left<pages.length?` ${pages.length-left} page(s) are done and kept — tap Convert later to continue with the remaining ${left}.`:'';
+    if(e&&e.name==='AbortError'||ctrl.signal.aborted)say(st,'Stopped.'+(keep||' Pages already read are kept in the text box.'));
     else if(e&&(e.status===400||e.status===401||e.status===403)&&/key|permission|API_KEY/i.test(e.message)){say(st,'Your Gemini key was refused. Check it in Settings.',true);openSet('Gemini refused the key: '+e.message)}
-    else if(e&&e.status===429)say(st,'The free Gemini limit is used up for now. Wait a few minutes (or until tomorrow), then tap Convert — pages already read are kept.',true);
-    else if(e instanceof TypeError)say(st,'No internet connection to Gemini. Check your data/Wi-Fi and try again.',true);
-    else say(st,'Could not read a page: '+((e&&e.message)||'unknown error'),true);
+    else if(e&&e.status===429)say(st,(e.daily?'Today’s free Gemini limit is used up. It resets daily (about 1:30 pm India time).':'Gemini’s free limit is busy right now. Wait a few minutes.')+keep,true);
+    else if(e instanceof TypeError)say(st,'No internet connection to Gemini. Check your data/Wi-Fi and try again.'+keep,true);
+    else say(st,'Could not read a page: '+((e&&e.message)||'unknown error')+keep,true);
     pages.forEach(p=>{if(p.state==='busy')p.state=''});
   }finally{ctrl=null;$('#stop').hidden=true;draw();if(!pv.hidden)preview()}
 });
