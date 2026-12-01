@@ -1,0 +1,6 @@
+{
+  "appId": "com.srk.scribe",
+  "appName": "SRK Scribe",
+  "webDir": "www",
+  "android": { "allowMixedContent": false }
+}

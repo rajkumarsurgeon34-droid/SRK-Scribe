@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SRK Scribe</title>
+<style>
+/* VOICE: calm, clinical tool — a desk where scribbled pages become clean print.
+   IDEA: a pharmacy-label style box split into two rectangles: handwritten pages in, typed page out.
+   PICTURE: the working tool itself — page tray on top, typed page editor below.
+   COLOUR and TYPE: white, emerald #00a86b, pale pink #ffd6e0, black ink; Schibsted Grotesk.
+   LAYOUT: one column on phones; two panels side by side above 900px. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#04140d);--ink:light-dark(#111,#eef5f1);--mut:light-dark(#4a4a4a,#a9bdb3);
+--em:#00a86b;--emd:light-dark(#007a4e,#3fd29b);--pk:light-dark(#ffd6e0,#3a1d26);--card:light-dark(#f4f8f6,#0b2219);--line:light-dark(#d6e2dc,#1d3b2f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,Roboto,sans-serif;overflow-x:clip}
+header{background:var(--em);color:#04140d;padding:calc(18px + env(safe-area-inset-top)) max(5vw,16px) 18px;display:flex;gap:12px;align-items:flex-start;justify-content:space-between}
+.gear{flex:none;min-height:44px;padding:0 14px;border-radius:10px;border:2px solid #04140d;background:transparent;color:#04140d;font:700 15px system-ui,sans-serif;cursor:pointer}
+dialog{border:0;border-radius:16px;padding:0;width:min(560px,94vw);background:var(--bg);color:var(--ink);box-shadow:0 20px 60px #0006}
+dialog::backdrop{background:#0008}
+.dlg{padding:22px}.dlg h2{margin-bottom:8px}.dlg p{margin:0 0 12px;font-size:15px;color:var(--mut)}
+.dlg ol{margin:0 0 14px;padding-left:22px;font-size:15px}.dlg .f{margin-bottom:14px}
+input[type=password]{width:100%;min-height:46px;font:16px system-ui,sans-serif;padding:0 12px;border-radius:10px;border:2px solid var(--line);background:var(--bg);color:var(--ink)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.two button{width:100%}
+h1{font-size:clamp(30px,5vw,44px);line-height:1.05;margin:0 0 6px;font-weight:800;text-wrap:balance}
+header p{margin:0;max-width:62ch;font-size:16px}
+main{display:grid;gap:0;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){main{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}}
+section{padding:22px max(4vw,16px)}
+#inP{background:var(--pk)}
+h2{font-size:22px;margin:0 0 12px;font-weight:800}
+.drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border:2px dashed currentColor;border-radius:14px;padding:26px 14px;text-align:center;cursor:pointer;background:light-dark(#fff8,#0003)}
+.drop.on{background:light-dark(#fff,#0006)}
+.drop b{font-size:18px}.drop small{color:var(--mut);font-size:14px}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+.tray{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px;margin:14px 0}
+.pg{position:relative;background:var(--bg);border-radius:10px;overflow:hidden;box-shadow:0 2px 0 #0002}
+.pg img{display:block;width:100%;aspect-ratio:3/4;object-fit:cover}
+.pg .n{position:absolute;top:6px;left:6px;background:#111;color:#fff;font-weight:800;font-size:13px;border-radius:6px;padding:1px 7px}
+.pg .ctl{display:flex}.pg .ctl button{flex:1;min-height:40px;border:0;background:var(--card);color:var(--ink);font:inherit;font-size:15px;cursor:pointer}
+.pg .ctl button:hover{background:var(--line)}
+.pg.busy::after{content:"Reading…";position:absolute;inset:0 0 40px;display:grid;place-items:center;background:#00a86bcc;color:#04140d;font-weight:800}
+.pg.done .n{background:var(--em);color:#04140d}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+button.b{min-height:46px;padding:0 18px;border-radius:10px;border:2px solid var(--ink);background:transparent;color:var(--ink);font:600 16px/1 inherit;font-family:inherit;cursor:pointer}
+button.p{background:#111;color:#fff;border-color:#111}
+:root[data-theme=dark] button.p{background:var(--em);color:#04140d;border-color:var(--em)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) button.p{background:var(--em);color:#04140d;border-color:var(--em)}}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,.drop:focus-visible{outline:3px solid var(--emd);outline-offset:2px}
+label{font-weight:600;font-size:15px;display:block;margin-bottom:4px}
+select,input[type=text]{width:100%;min-height:46px;font:16px inherit;font-family:inherit;padding:0 12px;border-radius:10px;border:2px solid var(--line);background:var(--bg);color:var(--ink)}
+.opts{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));margin:6px 0 14px}
+.status{min-height:24px;font-size:15px;color:var(--mut);margin-top:10px}
+.status.err{color:light-dark(#b00020,#ff8a9a);font-weight:600}
+.tabs{display:flex;gap:6px;margin-bottom:10px}
+.tabs button{min-height:42px;padding:0 16px;border-radius:999px;border:2px solid var(--line);background:transparent;color:var(--ink);font:600 15px inherit;font-family:inherit;cursor:pointer}
+.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+textarea{width:100%;min-height:420px;resize:vertical;padding:16px;border-radius:12px;border:2px solid var(--line);background:var(--bg);color:var(--ink);font:17px/1.6 ui-monospace,Menlo,Consolas,monospace}
+.paper{min-height:420px;background:#fff;color:#000;border-radius:12px;padding:28px clamp(16px,4vw,40px);box-shadow:0 1px 0 #0001,0 8px 24px #0002;font-size:18px;line-height:1.55;overflow-wrap:anywhere}
+.paper h3{font-size:26px;margin:0 0 14px}.paper h4{font-size:21px;margin:18px 0 8px}.paper h5{font-size:18px;margin:14px 0 6px}
+.paper p{margin:0 0 10px}.paper ul,.paper ol{margin:0 0 10px;padding-left:26px}.paper .empty{color:#666}
+.hint{font-size:14px;color:var(--mut);margin:8px 0 0}
+.out{margin-top:14px}
+@media(prefers-reduced-motion:no-preference){.pg{animation:in .25s ease-out}@keyframes in{from{transform:translateY(6px);opacity:0}}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>SRK Scribe</h1>
+    <p>Handwritten notes → typed PDF or Word. Add a PDF, Word file or photos, let AI read the handwriting, fix anything it got wrong, then save a clean, large-print document.</p>
+  </div>
+  <button class="gear" id="openSet" aria-label="Settings">Settings</button>
+</header>
+<dialog id="set">
+  <form class="dlg" method="dialog" id="setForm">
+    <h2>AI settings</h2>
+    <p>SRK Scribe uses Google Gemini to read handwriting. The free Gemini key is enough for daily notes.</p>
+    <ol>
+      <li>Open <b>aistudio.google.com/apikey</b> in Chrome and sign in with Google.</li>
+      <li>Tap <b>Create API key</b> and copy it.</li>
+      <li>Paste it below and tap Save.</li>
+    </ol>
+    <div class="f"><label for="key">Gemini API key</label><input type="password" id="key" autocomplete="off" placeholder="AIza…"></div>
+    <div class="f"><label for="model">AI model</label><select id="model"><option value="gemini-2.5-flash">gemini-2.5-flash (fast, free)</option><option value="gemini-2.5-pro">gemini-2.5-pro (best for messy writing)</option></select></div>
+    <div class="status" id="st3" role="status" aria-live="polite"></div>
+    <div class="two"><button type="button" class="b" id="closeSet">Close</button><button type="button" class="b p" id="saveSet">Save and test</button></div>
+  </form>
+</dialog>
+<main>
+  <section id="inP" aria-labelledby="h-in">
+    <h2 id="h-in">1. Add your pages</h2>
+    <label class="drop" id="drop" for="file" tabindex="0">
+      <b>Tap to choose files</b>
+      <small>Handwritten notes as PDF, Word (.docx) or photos (JPG, PNG) · or drop them here · pages are read in the order shown</small>
+    </label>
+    <input type="file" id="file" accept="image/*,application/pdf,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.doc" multiple>
+    <input type="file" id="cam" accept="image/*" capture="environment">
+    <div class="row" style="margin-top:10px"><button class="b" id="camBtn">Take a photo of a page</button></div>
+    <div class="tray" id="tray"></div>
+    <div class="row">
+      <button class="b p" id="go" disabled>Convert to text</button>
+      <button class="b" id="stop" hidden>Stop</button>
+      <button class="b" id="clr" disabled>Clear pages</button>
+    </div>
+    <div class="status" id="st" role="status" aria-live="polite">No pages yet.</div>
+  </section>
+
+  <section aria-labelledby="h-out">
+    <h2 id="h-out">2. Check and save</h2>
+    <div class="opts">
+      <div><label for="ttl">Document title</label><input type="text" id="ttl" placeholder="e.g. Acute pancreatitis – notes"></div>
+      <div><label for="fs">Print size</label>
+        <select id="fs"><option value="12">Normal (12 pt)</option><option value="14" selected>Large (14 pt)</option><option value="16">Extra large (16 pt)</option></select></div>
+    </div>
+    <div class="tabs" role="group" aria-label="View">
+      <button id="tEdit" aria-pressed="true">Edit text</button>
+      <button id="tPrev" aria-pressed="false">Preview</button>
+    </div>
+    <textarea id="ta" spellcheck="true" aria-label="Typed text" placeholder="Your typed notes appear here. You can also type or paste.
+
+Formatting you can use:
+# Main heading
+## Sub-heading
+- bullet point
+1. numbered point
+**bold words**"></textarea>
+    <div class="paper" id="pv" hidden></div>
+    <p class="hint">Words the AI couldn't read are marked [?] — search for them and fix before downloading.</p>
+    <div class="row out">
+      <button class="b p" id="pdf">Save PDF</button>
+      <button class="b p" id="docx">Save Word (.docx)</button>
+      <button class="b" id="cp">Copy text</button>
+      <button class="b" id="shr" hidden>Share last file</button>
+    </div>
+    <div class="status" id="st2" role="status" aria-live="polite"></div>
+  </section>
+</main>
+<script src="lib/jspdf.umd.min.js"></script>
+<script src="lib/docx.umd.js"></script>
+<script src="lib/jszip.min.js"></script>
+<script src="lib/pdf.min.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const tray=$('#tray'),ta=$('#ta'),pv=$('#pv'),st=$('#st'),st2=$('#st2');
+let pages=[],ctrl=null,uid=0,lastUri=null,lastName='';
+const Cap=window.Capacitor,native=!!(Cap&&Cap.isNativePlatform&&Cap.isNativePlatform());
+const FS=native?Cap.Plugins.Filesystem:null,SH=native?Cap.Plugins.Share:null;
+const ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k)||'';localStorage.setItem(k,v)}catch(e){return ''}};
+
+/* ---------- settings ---------- */
+const dlg=$('#set'),keyIn=$('#key'),modelSel=$('#model'),st3=$('#st3');
+const getKey=()=>ls('srk-gemini-key').trim(),getModel=()=>ls('srk-gemini-model')||'gemini-2.5-flash';
+function setModelOpt(m){if(![...modelSel.options].some(o=>o.value===m)){const o=document.createElement('option');o.value=m;o.textContent=m;modelSel.appendChild(o)}modelSel.value=m}
+const openSet=msg=>{keyIn.value=getKey();setModelOpt(getModel());say(st3,msg||'',!!msg);try{dlg.showModal()}catch(e){dlg.setAttribute('open','')}};
+$('#openSet').addEventListener('click',()=>openSet());
+$('#closeSet').addEventListener('click',()=>dlg.close());
+$('#saveSet').addEventListener('click',async()=>{
+  const k=keyIn.value.trim();if(!k){say(st3,'Paste your Gemini API key first.',true);return}
+  ls('srk-gemini-key',k);ls('srk-gemini-model',modelSel.value);say(st3,'Checking your key…');
+  try{const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key='+encodeURIComponent(k));
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error((j.error&&j.error.message)||('HTTP '+r.status));
+    const ms=(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')&&/gemini/.test(m.name)&&!/embed|tts|image|audio|live|aqa/.test(m.name)).map(m=>m.name.replace('models/',''));
+    if(ms.length){const cur=modelSel.value;modelSel.innerHTML=ms.map(m=>'<option>'+esc(m)+'</option>').join('');
+      setModelOpt(ms.includes(cur)?cur:(ms.find(m=>/^gemini-[\d.]+-flash$/.test(m))||ms[0]));ls('srk-gemini-model',modelSel.value)}
+    say(st3,'Key works. Model: '+modelSel.value+'. You can close this now.');
+  }catch(e){say(st3,'This key did not work: '+e.message,true)}
+});
+modelSel.addEventListener('change',()=>ls('srk-gemini-model',modelSel.value));
+const say=(el,t,err)=>{el.textContent=t;el.classList.toggle('err',!!err)};
+try{const d=localStorage.getItem('ntt-draft');if(d)ta.value=d;const t=localStorage.getItem('ntt-title');if(t)$('#ttl').value=t}catch(e){}
+const saveDraft=()=>{try{localStorage.setItem('ntt-draft',ta.value);localStorage.setItem('ntt-title',$('#ttl').value)}catch(e){}};
+ta.addEventListener('input',saveDraft);$('#ttl').addEventListener('input',saveDraft);
+
+/* ---------- pages ---------- */
+function shrink(file){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),im=new Image();
+  im.onload=()=>{const max=1800,k=Math.min(1,max/Math.max(im.width,im.height));const c=document.createElement('canvas');
+    c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
+    x.drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);c.toBlob(b=>b?res(b):rej(new Error('Could not read image')),'image/jpeg',.88)};
+  im.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('Could not open '+file.name))};im.src=u})}
+const push=b=>pages.push({id:++uid,blob:b,url:URL.createObjectURL(b),state:''});
+const canvasBlob=c=>new Promise((res,rej)=>c.toBlob(b=>b?res(b):rej(new Error('Could not render page')),'image/jpeg',.88));
+async function fromPdf(f){
+  const lib=window.pdfjsLib;if(!lib)throw new Error('The PDF reader is still loading. Try again in a moment.');
+  try{lib.GlobalWorkerOptions.workerSrc='lib/pdf.worker.min.js'}catch(e){}
+  const pdf=await lib.getDocument({data:new Uint8Array(await f.arrayBuffer())}).promise;
+  for(let i=1;i<=pdf.numPages;i++){
+    say(st,`Opening ${f.name}: page ${i} of ${pdf.numPages}…`);
+    const pg=await pdf.getPage(i),v0=pg.getViewport({scale:1}),k=Math.min(3,1800/Math.max(v0.width,v0.height)),v=pg.getViewport({scale:k});
+    const c=document.createElement('canvas');c.width=Math.round(v.width);c.height=Math.round(v.height);const x=c.getContext('2d');
+    x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);await pg.render({canvasContext:x,viewport:v}).promise;push(await canvasBlob(c));draw();
+  }
+  return pdf.numPages;
+}
+async function fromDocx(f){
+  if(!window.JSZip)throw new Error('The Word reader is still loading. Try again in a moment.');
+  const z=await JSZip.loadAsync(await f.arrayBuffer()),xml=await z.file('word/document.xml')?.async('string');
+  if(!xml)throw new Error(f.name+' does not look like a Word .docx file.');
+  const relx=await z.file('word/_rels/document.xml.rels')?.async('string')||'',rels={};
+  for(const m of relx.matchAll(/<Relationship\b[^>]*>/g)){const id=(m[0].match(/Id="([^"]+)"/)||[])[1],t=(m[0].match(/Target="([^"]+)"/)||[])[1];if(id&&t)rels[id]=t.replace(/^\/?word\//,'').replace(/^\//,'')}
+  const seen=new Set(),order=[];
+  for(const m of xml.matchAll(/r:(?:embed|id)="([^"]+)"/g)){const t=rels[m[1]];if(t&&/^media\//.test(t)&&!seen.has(t)){seen.add(t);order.push(t)}}
+  let n=0,skipped=0;
+  for(const t of order){
+    if(!/\.(png|jpe?g|gif|bmp|webp|tiff?)$/i.test(t)){skipped++;continue}
+    const zf=z.file('word/'+t);if(!zf)continue;
+    say(st,`Opening ${f.name}: image ${n+1}…`);
+    const ext=t.split('.').pop().toLowerCase(),mime=ext==='jpg'?'image/jpeg':ext.startsWith('tif')?'image/tiff':'image/'+ext;
+    try{push(await shrink(new File([await zf.async('blob')],t,{type:mime})));n++;draw()}catch(e){skipped++}
+  }
+  if(!n){
+    const typed=xml.split(/<\/w:p>/).map(p=>[...p.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map(m=>m[1]).join('')).filter(Boolean)
+      .join('\n').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&amp;/g,'&');
+    if(typed.trim()){ta.value=(ta.value.trim()?ta.value.trim()+'\n\n':'')+typed;saveDraft();
+      throw new Error(f.name+' has typed text, not handwritten images — its text was copied into the editor.')}
+    throw new Error('No readable handwriting images found in '+f.name+(skipped?' (some images are in a format that cannot be opened).':'.'));
+  }
+  return n;
+}
+async function add(files){
+  const list=[...files];if(!list.length)return;let err='';
+  for(const f of list){
+    const nm=f.name.toLowerCase();
+    try{
+      if(f.type==='application/pdf'||nm.endsWith('.pdf'))await fromPdf(f);
+      else if(nm.endsWith('.docx'))await fromDocx(f);
+      else if(nm.endsWith('.doc'))throw new Error(f.name+' is an old .doc file. Open it in Word and "Save as" .docx, then add it again.');
+      else if(f.type.startsWith('image/')||/\.(jpe?g|png|webp|gif|bmp)$/.test(nm)){say(st,'Preparing '+f.name+'…');push(await shrink(f));draw()}
+      else throw new Error(f.name+' is not a PDF, Word (.docx) or image file.');
+    }catch(e){err=(e&&e.message)||'Could not open '+f.name}
+  }
+  draw();
+  if(err)say(st,err+(pages.length?' · '+pages.length+' page(s) ready.':''),true);
+  else say(st,pages.length+' page(s) ready. Reorder if needed, then tap Convert.');
+}
+function draw(){
+  tray.innerHTML=pages.map((p,i)=>`<div class="pg ${p.state}" data-id="${p.id}"><img src="${p.url}" alt="Page ${i+1}"><span class="n">${i+1}</span>
+  <div class="ctl"><button data-a="up" aria-label="Move page ${i+1} earlier">◀</button><button data-a="del" aria-label="Remove page ${i+1}">✕</button><button data-a="dn" aria-label="Move page ${i+1} later">▶</button></div></div>`).join('');
+  const busy=!!ctrl;$('#go').disabled=!pages.length||busy;$('#clr').disabled=!pages.length||busy;
+}
+tray.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||ctrl)return;const id=+b.closest('.pg').dataset.id,i=pages.findIndex(p=>p.id===id);
+  if(b.dataset.a==='del'){URL.revokeObjectURL(pages[i].url);pages.splice(i,1)}
+  else{const j=b.dataset.a==='up'?i-1:i+1;if(j<0||j>=pages.length)return;[pages[i],pages[j]]=[pages[j],pages[i]]}
+  draw();if(!pages.length)say(st,'No pages yet.')});
+$('#file').addEventListener('change',e=>{add(e.target.files);e.target.value=''});
+const drop=$('#drop');
+['dragover','dragenter'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add('on')}));
+['dragleave','drop'].forEach(t=>drop.addEventListener(t,()=>drop.classList.remove('on')));
+drop.addEventListener('drop',e=>{e.preventDefault();add(e.dataTransfer.files)});
+drop.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('#file').click()}});
+$('#clr').addEventListener('click',()=>{pages.forEach(p=>URL.revokeObjectURL(p.url));pages=[];draw();say(st,'No pages yet.')});
+
+/* ---------- AI transcription ---------- */
+const PROMPT=`You are transcribing a photo of handwritten notes (often medical/surgical study notes) into clean typed text.
+Rules:
+- Transcribe faithfully. Do not add, summarise, explain or correct facts. Keep the writer's abbreviations, numbers, doses and units exactly.
+- Fix only obvious spelling slips in ordinary words.
+- Preserve structure with this plain formatting: "# " main heading, "## " sub-heading, "### " minor heading, "- " bullet, "1. " numbered item, **bold** for underlined or emphasised words. Indent nothing.
+- Arrows: write → ← ↑ ↓ as they appear. Tables: write each row as a bullet with " | " between cells.
+- Diagrams or drawings: write one line [Diagram: short description of what it shows, with its labels].
+- If a word is unreadable, write your best guess followed by [?], or just [?].
+- Output ONLY the transcribed text. No preamble, no code fences, no comments.`;
+const b64=async b=>{const u=new Uint8Array(await b.arrayBuffer());let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)};
+const wait=(ms,sig)=>new Promise((res,rej)=>{const t=setTimeout(res,ms);sig&&sig.addEventListener('abort',()=>{clearTimeout(t);rej(Object.assign(new Error('Stopped'),{name:'AbortError'}))},{once:true})});
+async function gemini(blob,signal,onWait){
+  const body=JSON.stringify({contents:[{role:'user',parts:[{text:PROMPT},{inline_data:{mime_type:'image/jpeg',data:await b64(blob)}}]}],generationConfig:{temperature:0.1}});
+  for(let a=0;;a++){
+    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(getModel())+':generateContent?key='+encodeURIComponent(getKey()),{method:'POST',headers:{'Content-Type':'application/json'},body,signal});
+    const j=await r.json().catch(()=>({}));
+    if(r.ok){const c=(j.candidates||[])[0];const t=c&&c.content&&(c.content.parts||[]).map(x=>x.text||'').join('');
+      if(t)return t;throw new Error(c&&c.finishReason?'The AI stopped ('+c.finishReason+'). Try a clearer photo of this page.':'The AI returned no text for this page.')}
+    if((r.status===429||r.status===503||r.status===500)&&a<4){const s=[15,30,45,60][a];onWait&&onWait(s);await wait(s*1000,signal);continue}
+    const m=(j.error&&j.error.message)||('HTTP '+r.status);
+    throw Object.assign(new Error(m),{status:r.status});
+  }
+}
+$('#go').addEventListener('click',async()=>{
+  if(!getKey()){openSet('Add your free Gemini API key first — it is needed to read handwriting.');return}
+  ctrl=new AbortController();$('#stop').hidden=false;pages.forEach(p=>p.state='');draw();
+  const before=ta.value.trim();let done=[];
+  try{
+    for(let i=0;i<pages.length;i++){
+      const p=pages[i];p.state='busy';draw();say(st,`Reading page ${i+1} of ${pages.length}…`);
+            const text=await gemini(p.blob,ctrl.signal,s=>say(st,`Gemini is busy (free limit). Retrying page ${i+1} in ${s} seconds…`));
+      done.push(clean(text));ta.value=(before?before+'\n\n':'')+done.join('\n\n');p.state='done';draw();saveDraft();
+    }
+    say(st,`Done — ${pages.length} page(s) converted. Check the text, then save.`);
+  }catch(e){
+    if(e&&e.name==='AbortError'||ctrl.signal.aborted)say(st,'Stopped. Pages already read are kept in the text box.');
+    else if(e&&(e.status===400||e.status===401||e.status===403)&&/key|permission|API_KEY/i.test(e.message)){say(st,'Your Gemini key was refused. Check it in Settings.',true);openSet('Gemini refused the key: '+e.message)}
+    else if(e&&e.status===429)say(st,'The free Gemini limit is used up for now. Wait a few minutes (or until tomorrow), then tap Convert — pages already read are kept.',true);
+    else if(e instanceof TypeError)say(st,'No internet connection to Gemini. Check your data/Wi-Fi and try again.',true);
+    else say(st,'Could not read a page: '+((e&&e.message)||'unknown error'),true);
+    pages.forEach(p=>{if(p.state==='busy')p.state=''});
+  }finally{ctrl=null;$('#stop').hidden=true;draw();if(!pv.hidden)preview()}
+});
+$('#stop').addEventListener('click',()=>ctrl&&ctrl.abort());
+const clean=t=>(t||'').replace(/^```[a-z]*\n?|```$/g,'').trim();
+
+/* ---------- parse ---------- */
+function parse(src){return src.split(/\r?\n/).map(l=>{let m;
+  if(m=l.match(/^\s*(#{1,3})\s+(.*)$/))return{t:'h'+m[1].length,x:m[2]};
+  if(m=l.match(/^\s*[-*•]\s+(.*)$/))return{t:'li',x:m[1]};
+  if(m=l.match(/^\s*(\d+)[.)]\s+(.*)$/))return{t:'ol',n:m[1],x:m[2]};
+  if(!l.trim())return{t:'br'};return{t:'p',x:l.trim()}})}
+const runs=s=>s.split(/(\*\*[^*]+\*\*)/).filter(Boolean).map(r=>r.startsWith('**')&&r.endsWith('**')&&r.length>4?{b:true,s:r.slice(2,-2)}:{b:false,s:r});
+const esc=s=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const inl=s=>runs(s).map(r=>r.b?'<b>'+esc(r.s)+'</b>':esc(r.s)).join('');
+
+function preview(){
+  const b=parse(ta.value),t=$('#ttl').value.trim();let h=t?'<h3>'+esc(t)+'</h3>':'',list=null;
+  const close=()=>{if(list){h+='</'+list+'>';list=null}};
+  for(const x of b){
+    if(x.t==='li'||x.t==='ol'){const k=x.t==='li'?'ul':'ol';if(list!==k){close();h+='<'+k+(k==='ol'?' start="'+(+x.n)+'"':'')+'>';list=k}h+='<li>'+inl(x.x)+'</li>';continue}
+    close();if(x.t==='br')continue;
+    if(x.t[0]==='h'){const lv=+x.t[1]+(t?1:0);h+=`<h${Math.min(lv+2,5)}>${inl(x.x)}</h${Math.min(lv+2,5)}>`}else h+='<p>'+inl(x.x)+'</p>'}
+  close();pv.innerHTML=h||'<p class="empty">Nothing to preview yet.</p>';pv.style.fontSize=(+$('#fs').value*1.3)+'px';
+}
+const tab=v=>{$('#tEdit').setAttribute('aria-pressed',v==='e');$('#tPrev').setAttribute('aria-pressed',v==='p');ta.hidden=v!=='e';pv.hidden=v!=='p';if(v==='p')preview()};
+$('#tEdit').addEventListener('click',()=>tab('e'));$('#tPrev').addEventListener('click',()=>tab('p'));
+$('#fs').addEventListener('change',()=>{if(!pv.hidden)preview()});
+
+/* ---------- export ---------- */
+const fname=ext=>(($('#ttl').value.trim()||'Typed notes').replace(/[\\/:*?"<>|]+/g,' ').slice(0,80))+'.'+ext;
+const PDFMAP={'→':'->','←':'<-','↑':'(up)','↓':'(down)','⇒':'=>','≥':'>=','≤':'<=','≈':'~','α':'alpha','β':'beta','γ':'gamma','δ':'delta','Δ':'Delta','µ':'µ','–':'-','—':'-','‘':"'",'’':"'",'“':'"','”':'"','…':'...','✓':'(yes)','✗':'(no)'};
+const pdfText=s=>s.replace(/[→←↑↓⇒≥≤≈αβγδΔ–—‘’“”…✓✗]/g,c=>PDFMAP[c]).replace(/[^\x00-\xFF]/g,'?');
+function makePdf(){
+  const {jsPDF}=window.jspdf,doc=new jsPDF({unit:'pt',format:'a4'}),fs=+$('#fs').value;
+  const M=54,W=doc.internal.pageSize.getWidth()-2*M,H=doc.internal.pageSize.getHeight();let y=M;
+  doc.setTextColor(0,0,0);
+  const put=(text,size,bold,ind,pre,gapB)=>{doc.setFont('helvetica',bold?'bold':'normal');doc.setFontSize(size);
+    const lh=size*1.45,lines=doc.splitTextToSize(pdfText(text),W-ind);
+    lines.forEach((ln,i)=>{if(y+lh>H-M){doc.addPage();y=M}if(i===0&&pre){doc.setFont('helvetica','bold');doc.text(pre,M+ind-16,y+size);doc.setFont('helvetica',bold?'bold':'normal')}doc.text(ln,M+ind,y+size);y+=lh});y+=gapB||0};
+  const t=$('#ttl').value.trim();if(t){put(t,fs+10,true,0,'',8);doc.setLineWidth(1.2);doc.line(M,y-2,M+W,y-2);y+=12}
+  for(const x of parse(ta.value)){
+    const plain=x.x?x.x.replace(/\*\*/g,''):'',allB=x.x&&/^\*\*[^*]+\*\*$/.test(x.x.trim());
+    if(x.t==='br'){y+=fs*.5;continue}
+    if(x.t==='h1'){y+=fs*.6;put(plain,fs+6,true,0,'',4)}
+    else if(x.t==='h2'){y+=fs*.5;put(plain,fs+3,true,0,'',3)}
+    else if(x.t==='h3'){y+=fs*.3;put(plain,fs+1,true,0,'',2)}
+    else if(x.t==='li')put(plain,fs,allB,20,'•',2);
+    else if(x.t==='ol')put(plain,fs,allB,24,x.n+'.',2);
+    else put(plain,fs,allB,0,'',3)}
+  return doc.output('blob');
+}
+async function makeDocx(){
+  const D=window.docx,fs=+$('#fs').value,sz=fs*2;
+  const R=(s,o={})=>runs(s).map(r=>new D.TextRun({text:r.s,bold:o.b||r.b,size:o.size||sz,color:'000000',font:'Calibri'}));
+  const kids=[],t=$('#ttl').value.trim();
+  if(t)kids.push(new D.Paragraph({heading:D.HeadingLevel.TITLE,spacing:{after:240},children:R(t,{b:true,size:sz+20})}));
+  for(const x of parse(ta.value)){
+    if(x.t==='br')continue;
+    if(x.t[0]==='h'){const lv=+x.t[1];kids.push(new D.Paragraph({heading:[D.HeadingLevel.HEADING_1,D.HeadingLevel.HEADING_2,D.HeadingLevel.HEADING_3][lv-1],spacing:{before:240,after:100},children:R(x.x,{b:true,size:sz+[12,6,2][lv-1]})}))}
+    else if(x.t==='li')kids.push(new D.Paragraph({bullet:{level:0},spacing:{after:80},children:R(x.x)}));
+    else if(x.t==='ol')kids.push(new D.Paragraph({indent:{left:440,hanging:360},spacing:{after:80},children:[new D.TextRun({text:x.n+'.\t',size:sz,color:'000000',font:'Calibri'}),...R(x.x)]}));
+    else kids.push(new D.Paragraph({spacing:{after:120,line:300},children:R(x.x)}))}
+  const doc=new D.Document({styles:{default:{document:{run:{font:'Calibri',size:sz,color:'000000'}}}},sections:[{properties:{page:{margin:{top:1000,bottom:1000,left:1000,right:1000}}},children:kids}]});
+  return D.Packer.toBlob(doc);
+}
+async function share(){
+  if(!SH||!lastUri)return;
+  try{await SH.share({title:lastName,text:lastName,files:[lastUri],dialogTitle:'Open or send '+lastName})}
+  catch(e){if(!/cancel/i.test((e&&e.message)||''))say(st2,'Could not open the share menu: '+((e&&e.message)||e),true)}
+}
+async function save(kind){
+  if(!ta.value.trim()){say(st2,'There is no text yet. Convert some pages or type your notes first.',true);return}
+  const name=fname(kind);
+  try{say(st2,'Making your '+(kind==='pdf'?'PDF':'Word file')+'…');
+    const blob=kind==='pdf'?makePdf():await makeDocx();
+    if(!native){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);say(st2,'Saved '+name+'.');return}
+    const data=await b64(blob);lastName=name;
+    try{const r=await FS.writeFile({path:'SRK Scribe/'+name,data,directory:'DOCUMENTS',recursive:true});lastUri=r.uri;
+      say(st2,'Saved to Documents › SRK Scribe › '+name+'. Tap “Share last file” to open it or send it on WhatsApp/Drive.')}
+    catch(e){const r=await FS.writeFile({path:name,data,directory:'CACHE'});lastUri=r.uri;say(st2,'Choose where to save '+name+'.');await share()}
+    $('#shr').hidden=false;
+  }catch(e){say(st2,'Could not make the file: '+((e&&e.message)||e||'unknown error'),true)}
+}
+$('#shr').addEventListener('click',share);
+$('#camBtn').addEventListener('click',()=>$('#cam').click());
+$('#cam').addEventListener('change',e=>{add(e.target.files);e.target.value=''});
+if(!getKey())setTimeout(()=>openSet(),400);
+$('#pdf').addEventListener('click',()=>save('pdf'));$('#docx').addEventListener('click',()=>save('docx'));
+$('#cp').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(ta.value);say(st2,'Text copied.')}catch(e){ta.hidden=false;ta.select();say(st2,'Select all and copy the text manually.',true)}});
+draw();
+}
+</script>
+</body>
+</html>

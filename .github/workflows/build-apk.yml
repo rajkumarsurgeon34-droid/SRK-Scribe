@@ -1,0 +1,57 @@
+name: Build SRK Scribe APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install and sync web app
+        run: |
+          npm ci
+          npx cap sync android
+
+      - name: Build APK
+        working-directory: android
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk ../SRK-Scribe.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SRK-Scribe-apk
+          path: SRK-Scribe.apk
+
+      - name: Publish release download
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: SRK Scribe 1.0.${{ github.run_number }}
+          body: |
+            Install on Android: download **SRK-Scribe.apk** below on your phone, open it, and allow "Install unknown apps" if asked.
+            Updates install over the old version — your settings and draft are kept.
+          files: SRK-Scribe.apk
+          make_latest: true
